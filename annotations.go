@@ -21,6 +21,12 @@ const (
 	// using the value as the cron schedule (e.g. "0 * * * *").
 	CronJobScheduleAnnotationKey = "kubepose.cronjob.schedule"
 
+	// WorkloadTypeAnnotationKey set to "statefulset" emits a StatefulSet
+	// instead of a Deployment. Named volumes become volumeClaimTemplates, so
+	// every replica gets its own PersistentVolumeClaim, and the pods get
+	// stable DNS names through a headless governing Service.
+	WorkloadTypeAnnotationKey = "kubepose.workload.type"
+
 	// HpaMaxReplicasAnnotationKey, when set on a service, emits an
 	// autoscaling/v2 HorizontalPodAutoscaler targeting the service's
 	// Deployment, scaling on average CPU utilization. The Deployment is
