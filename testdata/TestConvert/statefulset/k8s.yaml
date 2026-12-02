@@ -1,0 +1,206 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: web
+  strategy: {}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: web
+    spec:
+      containers:
+      - image: nginx
+        imagePullPolicy: IfNotPresent
+        name: web
+        resources: {}
+        volumeMounts:
+        - mountPath: /usr/share/nginx/html
+          name: web-data
+      restartPolicy: Always
+      volumes:
+      - name: web-data
+        persistentVolumeClaim:
+          claimName: web-data
+status: {}
+
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: web-data
+spec:
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 100Mi
+status: {}
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  annotations:
+    kubepose.workload.type: statefulset
+  name: api
+spec:
+  ports:
+  - name: "8080"
+    port: 8080
+    protocol: TCP
+    targetPort: 80
+  selector:
+    app.kubernetes.io/name: api
+status:
+  loadBalancer: {}
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  annotations:
+    kubepose.workload.type: statefulset
+  name: api-headless
+spec:
+  clusterIP: None
+  ports:
+  - name: "8080"
+    port: 8080
+    protocol: TCP
+    targetPort: 80
+  selector:
+    app.kubernetes.io/name: api
+status:
+  loadBalancer: {}
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  annotations:
+    kubepose.workload.type: statefulset
+  name: db
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: db
+status:
+  loadBalancer: {}
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: web
+status:
+  loadBalancer: {}
+
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  annotations:
+    kubepose.workload.type: statefulset
+  name: api
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: api
+  serviceName: api-headless
+  template:
+    metadata:
+      annotations:
+        kubepose.workload.type: statefulset
+      labels:
+        app.kubernetes.io/name: api
+    spec:
+      containers:
+      - image: nginx
+        imagePullPolicy: IfNotPresent
+        name: api
+        ports:
+        - containerPort: 80
+          protocol: TCP
+        resources: {}
+        volumeMounts:
+        - mountPath: /var/lib/api
+          name: api-data
+      restartPolicy: Always
+  updateStrategy:
+    rollingUpdate:
+      maxUnavailable: 2
+    type: RollingUpdate
+  volumeClaimTemplates:
+  - metadata:
+      annotations:
+        kubepose.volume.size: 1Gi
+        kubepose.volume.storageClassName: fast
+      name: api-data
+    spec:
+      accessModes:
+      - ReadWriteOnce
+      resources:
+        requests:
+          storage: 1Gi
+      storageClassName: fast
+    status: {}
+status:
+  availableReplicas: 0
+  replicas: 0
+
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  annotations:
+    kubepose.workload.type: statefulset
+  name: db
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: db
+  serviceName: db
+  template:
+    metadata:
+      annotations:
+        kubepose.workload.type: statefulset
+      labels:
+        app.kubernetes.io/name: db
+    spec:
+      containers:
+      - args:
+        - sh
+        - -c
+        - apk add --no-cache sqlite && sqlite3 /data/app.db 'create table if not exists
+          t (id integer)' && sleep infinity
+        image: alpine
+        imagePullPolicy: IfNotPresent
+        name: db
+        resources: {}
+        volumeMounts:
+        - mountPath: /data
+          name: db-data
+      restartPolicy: Always
+  updateStrategy: {}
+  volumeClaimTemplates:
+  - metadata:
+      name: db-data
+    spec:
+      accessModes:
+      - ReadWriteOnce
+      resources:
+        requests:
+          storage: 100Mi
+    status: {}
+status:
+  availableReplicas: 0
+  replicas: 0

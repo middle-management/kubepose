@@ -21,6 +21,9 @@ func (t Transformer) Convert(project *types.Project) (*Resources, error) {
 			return nil, fmt.Errorf("service %q: %w", name, err)
 		}
 	}
+	if err := validateStatefulSetVolumes(project); err != nil {
+		return nil, err
+	}
 
 	resources := &Resources{}
 
@@ -111,6 +114,15 @@ func (t Transformer) Convert(project *types.Project) (*Resources, error) {
 			return initServices[i].Name < initServices[j].Name
 		})
 
+		// Every app member becomes the same workload, so they must agree on
+		// its kind; otherwise one would emit a Deployment and another a
+		// StatefulSet under the same name.
+		for _, svc := range appServices[1:] {
+			if isStatefulSet(svc) != isStatefulSet(appServices[0]) {
+				return nil, fmt.Errorf("group %q: services %q and %q disagree on %s; set it on every app service in the group", groupName, appServices[0].Name, svc.Name, WorkloadTypeAnnotationKey)
+			}
+		}
+
 		for _, service := range appServices {
 			var podSpec *corev1.PodSpec
 			if _, ok := service.Annotations[CronJobScheduleAnnotationKey]; ok {
@@ -119,6 +131,9 @@ func (t Transformer) Convert(project *types.Project) (*Resources, error) {
 			} else if service.Deploy != nil && service.Deploy.Mode == "global" {
 				ds := t.createDaemonSet(resources, service)
 				podSpec = &ds.Spec.Template.Spec
+			} else if isStatefulSet(service) {
+				s := t.createStatefulSet(resources, service)
+				podSpec = &s.Spec.Template.Spec
 			} else {
 				deploy := t.createDeployment(resources, service)
 				podSpec = &deploy.Spec.Template.Spec
@@ -175,6 +190,8 @@ func (t Transformer) Convert(project *types.Project) (*Resources, error) {
 			}
 		}
 	}
+
+	t.finalizeStatefulSets(resources)
 
 	return resources, nil
 }
@@ -265,6 +282,9 @@ func validateService(service types.ServiceConfig) error {
 		if getRestartPolicy(service) != corev1.RestartPolicyAlways {
 			return fmt.Errorf("%s requires restart: always (the service converts to a standalone Pod, which cannot be autoscaled)", HpaMaxReplicasAnnotationKey)
 		}
+	}
+	if err := validateStatefulSetService(service); err != nil {
+		return err
 	}
 	return validateHpaAnnotations(service)
 }

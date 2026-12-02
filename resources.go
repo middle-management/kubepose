@@ -23,6 +23,7 @@ type Resources struct {
 	ConfigMaps               []*corev1.ConfigMap
 	DaemonSets               []*appsv1.DaemonSet
 	Deployments              []*appsv1.Deployment
+	StatefulSets             []*appsv1.StatefulSet
 	CronJobs                 []*batchv1.CronJob
 	HorizontalPodAutoscalers []*autoscalingv2.HorizontalPodAutoscaler
 	Ingresses                []*networkingv1.Ingress
@@ -50,6 +51,7 @@ func (r *Resources) Write(writer io.Writer) error {
 	items = append(items, toObjects(r.Secrets)...)
 	items = append(items, toObjects(r.DaemonSets)...)
 	items = append(items, toObjects(r.Deployments)...)
+	items = append(items, toObjects(r.StatefulSets)...)
 	items = append(items, toObjects(r.CronJobs)...)
 	items = append(items, toObjects(r.HorizontalPodAutoscalers)...)
 	items = append(items, toObjects(r.Pods)...)

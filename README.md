@@ -92,7 +92,7 @@ The tests in the `testdata` directory are integration tests which also work as e
 | Multi-Container Pods | ✅ | Group via `kubepose.service.group` |
 | Init Containers | ✅ | Use `pre_start` lifecycle hooks |
 | Sidecar Containers | ✅ | Mark with `kubepose.container.type: init` (requires `restart: always`) |
-| StatefulSets | 🚧 | Planned |
+| StatefulSets | ✅ | Enable with `kubepose.workload.type: statefulset`; named volumes become per-replica claims |
 | CronJobs | ✅ | Enable with `kubepose.cronjob.schedule: "<cron>"` |
 | HorizontalPodAutoscalers | ✅ | Enable with `kubepose.hpa.maxReplicas: "<n>"` |
 
@@ -199,8 +199,9 @@ services:
 The Deployment is emitted **without** `spec.replicas` so that re-applying
 manifests does not reset the scale the HPA has chosen. `deploy.replicas` still
 matters: it is the default `minReplicas`. The annotations are rejected on
-CronJob (`kubepose.cronjob.schedule`) and DaemonSet (`deploy.mode: global`)
-services, and require a CPU reservation.
+CronJob (`kubepose.cronjob.schedule`), DaemonSet (`deploy.mode: global`) and
+StatefulSet (`kubepose.workload.type: statefulset`) services, and require a CPU
+reservation.
 
 The generated HPA needs [metrics-server](https://github.com/kubernetes-sigs/metrics-server)
 running in the cluster (preinstalled or one click on most managed clusters).
@@ -209,6 +210,69 @@ is rejected, even though Kubernetes would default the request from the limit.
 Memory-based targets are intentionally not supported — most runtimes do not
 release memory under reduced load, so memory utilization never drops and the
 HPA would scale up but never back down.
+
+### StatefulSets
+
+Setting `kubepose.workload.type: statefulset` on a service emits a StatefulSet
+instead of a Deployment. Use it for services that keep state on a named volume,
+such as a database or an app writing to SQLite:
+
+```yaml
+services:
+  db:
+    image: my-app
+    annotations:
+      kubepose.workload.type: statefulset
+    deploy:
+      replicas: 3 # optional — defaults to 1
+    volumes:
+      - db-data:/data
+
+volumes:
+  db-data:
+    labels:
+      kubepose.volume.size: 1Gi # optional — size and storage class apply per replica
+```
+
+What changes compared to a Deployment:
+
+- **One volume per replica.** Named volumes become `volumeClaimTemplates`
+  instead of a shared PersistentVolumeClaim, so each pod gets its own claim
+  (`db-data-db-0`, `db-data-db-1`, ...) that follows it across restarts. The
+  replicas do not share data: with `replicas: 3` you get three independent
+  databases. Kubernetes keeps the claims when the StatefulSet is scaled down or
+  deleted.
+- **At most one pod per replica.** A pod is stopped before its replacement
+  starts, so two processes never open the same SQLite file at once. This is
+  compose's `update_config.order: stop-first`; `start-first` is rejected.
+- **Stable DNS names.** Each pod is reachable as `<service>-<n>.<governing
+  service>`. A service without ports already gets a headless Service, which
+  governs the StatefulSet (`db-0.db`). A service with ports keeps its regular
+  Service for load balancing and port mapping, and gets an extra
+  `<service>-headless` Service that governs it (`db-0.db-headless`).
+
+Every long-running service gets a Kubernetes Service, with or without ports
+(CronJobs only get one when they declare ports). Which kind depends on the
+ports and the workload:
+
+| Service declares | Deployment, DaemonSet | StatefulSet |
+|------------------|-----------------------|-------------|
+| `ports` or `expose` | `api`: regular Service | `api`: regular Service, plus `api-headless` |
+| neither | `api`: headless Service | `api`: headless Service (reused, nothing extra) |
+
+The regular Service load-balances across replicas and maps published ports
+(`api:8080`). The headless names reach one replica directly on its container
+port (`api-0.api-headless:80`).
+
+A named volume used by a StatefulSet cannot also be used by another workload,
+since each replica gets its own copy; services in the same group share a pod
+and are fine. `kubepose.workload.type` must be set on every app service in a
+group, and is rejected together with `kubepose.cronjob.schedule`,
+`deploy.mode: global`, `kubepose.hpa.maxReplicas` and a restart policy other
+than `always`.
+
+Switching an existing service from a Deployment to a StatefulSet does not carry
+its data over: the per-replica claims are new and start empty.
 
 ### Update Strategies
 
@@ -227,13 +291,15 @@ services:
 
 The configuration maps to Kubernetes deployment strategies as follows:
 
-| Compose Config | Deployment | DaemonSet | Description |
-|---------------|------------|-----------|-------------|
-| `order: start-first` | RollingUpdate with `maxUnavailable: 0` | RollingUpdate with `maxSurge` | Start new pods before stopping old |
-| `order: stop-first` | Recreate | RollingUpdate with `maxUnavailable` | Stop old pods before starting new |
-| `parallelism` | `maxSurge`/`maxUnavailable` | `maxSurge`/`maxUnavailable` | Number of pods updated at once |
-| `delay` | `minReadySeconds` | `minReadySeconds` | Time between updates |
-| `monitor` | `progressDeadlineSeconds` | N/A | Time to monitor for failures |
+| Compose Config | Deployment | DaemonSet | StatefulSet | Description |
+|---------------|------------|-----------|-------------|-------------|
+| `order: start-first` | RollingUpdate with `maxUnavailable: 0` | RollingUpdate with `maxSurge` | Rejected | Start new pods before stopping old |
+| `order: stop-first` | Recreate | RollingUpdate with `maxUnavailable` | RollingUpdate (always stops first) | Stop old pods before starting new |
+| `parallelism` | `maxSurge`/`maxUnavailable` | `maxSurge`/`maxUnavailable` | `maxUnavailable`¹ | Number of pods updated at once |
+| `delay` | `minReadySeconds` | `minReadySeconds` | N/A | Time between updates |
+| `monitor` | `progressDeadlineSeconds` | N/A | N/A | Time to monitor for failures |
+
+¹ Only honored on clusters with the `MaxUnavailableStatefulSet` feature enabled; otherwise pods are replaced one at a time.
 
 Example configurations:
 

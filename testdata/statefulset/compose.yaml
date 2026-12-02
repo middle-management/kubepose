@@ -1,0 +1,43 @@
+services:
+  # Single replica writing a SQLite database. No ports, so its regular
+  # (headless) Service also governs the StatefulSet: the pod is db-0.db.
+  db:
+    image: alpine
+    command: ["sh", "-c", "apk add --no-cache sqlite && sqlite3 /data/app.db 'create table if not exists t (id integer)' && sleep infinity"]
+    restart: always
+    annotations:
+      kubepose.workload.type: statefulset
+    volumes:
+      - db-data:/data
+
+  # Three replicas, each with its own volume. Published ports keep the
+  # ClusterIP Service, and an extra api-headless Service governs the pods
+  # (api-0.api-headless, api-1.api-headless, ...).
+  api:
+    image: nginx
+    restart: always
+    ports:
+      - "8080:80"
+    annotations:
+      kubepose.workload.type: statefulset
+    deploy:
+      replicas: 3
+      update_config:
+        parallelism: 2
+    volumes:
+      - api-data:/var/lib/api
+
+  # A plain Deployment keeps using a standalone PersistentVolumeClaim.
+  web:
+    image: nginx
+    restart: always
+    volumes:
+      - web-data:/usr/share/nginx/html
+
+volumes:
+  db-data:
+  api-data:
+    labels:
+      kubepose.volume.size: 1Gi
+      kubepose.volume.storageClassName: fast
+  web-data:
