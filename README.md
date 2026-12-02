@@ -251,6 +251,19 @@ What changes compared to a Deployment:
   Service for load balancing and port mapping, and gets an extra
   `<service>-headless` Service that governs it (`db-0.db-headless`).
 
+Every long-running service gets a Kubernetes Service, with or without ports
+(CronJobs only get one when they declare ports). Which kind depends on the
+ports and the workload:
+
+| Service declares | Deployment, DaemonSet | StatefulSet |
+|------------------|-----------------------|-------------|
+| `ports` or `expose` | `api`: regular Service | `api`: regular Service, plus `api-headless` |
+| neither | `api`: headless Service | `api`: headless Service (reused, nothing extra) |
+
+The regular Service load-balances across replicas and maps published ports
+(`api:8080`). The headless names reach one replica directly on its container
+port (`api-0.api-headless:80`).
+
 A named volume used by a StatefulSet cannot also be used by another workload,
 since each replica gets its own copy; services in the same group share a pod
 and are fine. `kubepose.workload.type` must be set on every app service in a
