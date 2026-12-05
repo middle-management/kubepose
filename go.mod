@@ -1,6 +1,6 @@
 module github.com/middle-management/kubepose
 
-go 1.26.11
+go 1.27.4
 
 require (
 	github.com/alexflint/go-arg v1.6.1
