@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	github.com/alexflint/go-arg v1.6.1
-	github.com/compose-spec/compose-go/v2 v2.17.0
+	github.com/compose-spec/compose-go/v2 v2.18.0
 	github.com/google/go-cmp v0.7.0
 	github.com/sirupsen/logrus v1.10.2
 	k8s.io/api v0.37.4
